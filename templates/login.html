@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>带Π智能聊天室 - 登录</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="login-container">
+        <div class="login-box">
+            <h1 class="title">带Π智能聊天室</h1>
+            <form id="login-form" onsubmit="handleLogin(event)">
+                <div class="form-group">
+                    <label for="nickname">昵称</label>
+                    <input type="text" id="nickname" placeholder="请输入您的昵称" required maxlength="20">
+                    <div id="nickname-error" class="error-message"></div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="server">服务器</label>
+                    <select id="server" required>
+                        {% for server in servers %}
+                        <option value="{{ server.host }}:{{ server.port }}">{{ server.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                
+                <button type="submit" id="login-btn">登录</button>
+            </form>
+        </div>
+    </div>
+    
+    <script>
+        const nicknameInput = document.getElementById('nickname');
+        const nicknameError = document.getElementById('nickname-error');
+        const loginBtn = document.getElementById('login-btn');
+        
+        // 实时验证昵称
+        nicknameInput.addEventListener('input', async () => {
+            const nickname = nicknameInput.value.trim();
+            if (nickname.length > 0) {
+                try {
+                    const response = await fetch('/api/validate_nickname', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({ nickname })
+                    });
+                    const data = await response.json();
+                    if (data.valid) {
+                        nicknameError.textContent = '';
+                        nicknameInput.classList.remove('error');
+                    } else {
+                        nicknameError.textContent = data.message;
+                        nicknameInput.classList.add('error');
+                    }
+                } catch (error) {
+                    console.error('验证失败:', error);
+                }
+            } else {
+                nicknameError.textContent = '';
+                nicknameInput.classList.remove('error');
+            }
+        });
+        
+        // 处理登录
+        async function handleLogin(event) {
+            event.preventDefault();
+            
+            const nickname = nicknameInput.value.trim();
+            const server = document.getElementById('server').value;
+            
+            // 再次验证昵称
+            const response = await fetch('/api/validate_nickname', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ nickname })
+            });
+            
+            const data = await response.json();
+            if (data.valid) {
+                // 保存服务器信息到localStorage
+                localStorage.setItem('chat_server', server);
+                // 跳转到聊天页面
+                window.location.href = `/chat?nickname=${encodeURIComponent(nickname)}&server=${encodeURIComponent(server)}`;
+            } else {
+                nicknameError.textContent = data.message;
+                nicknameInput.classList.add('error');
+            }
+        }
+        
+        // 页面加载时恢复上次选择的服务器
+        window.addEventListener('load', () => {
+            const savedServer = localStorage.getItem('chat_server');
+            if (savedServer) {
+                const serverSelect = document.getElementById('server');
+                for (let i = 0; i < serverSelect.options.length; i++) {
+                    if (serverSelect.options[i].value === savedServer) {
+                        serverSelect.selectedIndex = i;
+                        break;
+                    }
+                }
+            }
+        });
+    </script>
+</body>
+</html>

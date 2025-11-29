@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>带Π智能聊天室</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="chat-container">
+        <!-- 顶部导航 -->
+        <div class="chat-header">
+            <div class="header-left">
+                <button id="back-btn" class="back-button">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z" />
+                    </svg>
+                </button>
+                <div class="user-info">
+                    <div class="user-avatar">{{ nickname[0] }}</div>
+                    <div class="user-details">
+                        <h2>{{ nickname }}</h2>
+                        <span class="online-status">在线</span>
+                    </div>
+                </div>
+            </div>
+            <div class="header-right">
+                <button id="exit-btn" class="exit-button">退出</button>
+            </div>
+        </div>
+        
+        <!-- 主内容区 -->
+        <div class="chat-main">
+            <!-- 用户列表 - 移到左侧 -->
+            <div class="users-sidebar">
+                <h3>在线用户 ({{ onlineUsersCount }})</h3>
+                <div id="users-list" class="users-list">
+                    <!-- 在线用户会动态添加到这里 -->
+                </div>
+            </div>
+            
+            <!-- 消息区域 -->
+            <div class="messages-container">
+                <div id="messages" class="messages">
+                    <!-- 消息会动态添加到这里 -->
+                </div>
+            </div>
+        </div>
+        
+        <!-- 输入区域 -->
+        <div class="chat-input-area">
+            <div class="input-tools">
+                <button id="emoji-btn" class="tool-button">
+                    😊
+                </button>
+                <button id="info-btn" class="tool-button">
+                    ❓
+                </button>
+            </div>
+            <input type="text" id="message-input" placeholder="输入消息...支持@电影 URL 和 @川小农 命令">
+            <button id="send-btn" class="send-button">发送</button>
+        </div>
+        
+        <!-- Emoji 面板 -->
+        <div id="emoji-panel" class="emoji-panel">
+            <div class="emoji-grid">
+                <span>😀</span> <span>😃</span> <span>😄</span> <span>😁</span> <span>😆</span> <span>😉</span> <span>😊</span> <span>😋</span>
+                <span>😎</span> <span>😍</span> <span>😘</span> <span>😗</span> <span>😙</span> <span>😚</span> <span>😇</span> <span>🙂</span>
+                <span>🙃</span> <span>😉</span> <span>😌</span> <span>😊</span> <span>😔</span> <span>😪</span> <span>😴</span> <span>😷</span>
+                <span>🤒</span> <span>🤕</span> <span>😵</span> <span>🤢</span> <span>🤮</span> <span>🤧</span> <span>😠</span> <span>😡</span>
+                <span>😤</span> <span>😖</span> <span>😫</span> <span>😩</span> <span>😢</span> <span>😭</span> <span>😞</span> <span>😓</span>
+                <span>👍</span> <span>👎</span> <span>👊</span> <span>✊</span> <span>🤛</span> <span>🤜</span> <span>🤞</span> <span>🤟</span>
+                <span>🤘</span> <span>🤙</span> <span>👋</span> <span>🤚</span> <span>🖐</span> <span>✋</span> <span>🖖</span> <span>👌</span>
+                <span>✌️</span> <span>🤏</span> <span>✍️</span> <span>🤳</span>
+            </div>
+        </div>
+        
+        <!-- 信息提示面板 -->
+        <div id="info-panel" class="info-panel">
+            <h4>使用说明</h4>
+            <ul>
+                <li>输入文字消息并按发送按钮或回车发送</li>
+                <li>点击 😊 按钮打开表情面板</li>
+                <li>输入 <code>@电影 URL</code> 可以分享电影链接</li>
+                <li>输入 <code>@川小农 问题</code> 可以与AI助手对话</li>
+                <li>输入 <code>@昵称</code> 可以@特定用户</li>
+            </ul>
+        </div>
+    </div>
+    
+    <script src="https://cdn.socket.io/4.0.1/socket.io.min.js"></script>
+    <script>
+        const nickname = "{{ nickname }}";
+        let socket = null;
+        
+        // 初始化Socket连接
+        function initSocket() {
+            // 获取当前页面的主机和端口
+            const host = window.location.hostname;
+            const port = window.location.port || (window.location.protocol === 'https:' ? 443 : 80);
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            
+            socket = io(`${protocol}//${host}:${port}`);
+            
+            socket.on('connect', () => {
+                console.log('已连接到服务器');
+                // 加入聊天室
+                socket.emit('join', { nickname: nickname });
+            });
+            
+            socket.on('disconnect', () => {
+                console.log('已断开连接');
+                addSystemMessage('与服务器断开连接，请刷新页面重试');
+            });
+            
+            socket.on('welcome', (data) => {
+                addSystemMessage(data.message);
+                updateUsersList(data.users);
+            });
+            
+            socket.on('user_joined', (data) => {
+                addSystemMessage(`${data.nickname} 加入了聊天室`);
+                updateUsersList(data.users);
+            });
+            
+            socket.on('user_left', (data) => {
+                addSystemMessage(`${data.nickname} 离开了聊天室`);
+                updateUsersList(data.users);
+            });
+            
+            socket.on('new_message', (data) => {
+                // 只显示其他用户的消息，避免重复显示自己发送的消息
+                if (data.nickname !== nickname) {
+                    addMessage(data.nickname, data.message, data.timestamp, false);
+                }
+            });
+            
+            socket.on('command_response', (data) => {
+                if (data.type === 'movie') {
+                    addMovieMessage(data.nickname, data.url);
+                } else if (data.type === 'ai_response') {
+                    addMessage(data.nickname, data.message, getCurrentTime(), false);
+                }
+            });
+            
+            socket.on('join_error', (data) => {
+                alert(data.message);
+                window.location.href = '/';
+            });
+        }
+        
+        // 获取当前时间
+        function getCurrentTime() {
+            const now = new Date();
+            const hours = now.getHours().toString().padStart(2, '0');
+            const minutes = now.getMinutes().toString().padStart(2, '0');
+            return `${hours}:${minutes}`;
+        }
+        
+        // 添加系统消息
+        function addSystemMessage(message) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message system-message';
+            
+            messageDiv.innerHTML = `
+                <div class="message-avatar">🤖</div>
+                <div class="message-content-wrapper" style="width: auto;">
+                    <div class="message-content">${message}</div>
+                </div>
+            `;
+            messagesDiv.appendChild(messageDiv);
+            scrollToBottom();
+        }
+        
+        // 添加普通消息
+        function addMessage(sender, content, time, isOwn = false) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${isOwn ? 'own-message' : 'other-message'}`;
+            
+            // 获取用户昵称的首字母或第一个字符作为头像
+            const avatarText = sender.charAt(0).toUpperCase();
+            
+            // 处理@提及的高亮
+            let formattedContent = content.replace(/@([\u4e00-\u9fa5\w]+)/g, 
+                (match, username) => `<span class="mention">@${username}</span>`);
+            
+            // 根据内容长度动态调整消息宽度
+            const contentLength = content.length;
+            let messageWidth = 'auto';
+            if (contentLength < 5) {
+                messageWidth = '80px';
+            } else if (contentLength < 15) {
+                messageWidth = '100px';
+            } else if (contentLength > 60) {
+                messageWidth = '300px';
+            }
+            
+            messageDiv.innerHTML = `
+                <div class="message-avatar">${avatarText}</div>
+                <div class="message-content-wrapper" style="width: ${messageWidth};">
+                    <div class="message-header">
+                        <span class="sender">${sender}</span>
+                        <span class="time">${time}</span>
+                    </div>
+                    <div class="message-content">${formattedContent}</div>
+                </div>
+            `;
+            messagesDiv.appendChild(messageDiv);
+            scrollToBottom();
+        }
+        
+        // 添加电影消息
+        function addMovieMessage(sender, url) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message other-message';
+            
+            // 获取用户昵称的首字母或第一个字符作为头像
+            const avatarText = sender.charAt(0).toUpperCase();
+            
+            messageDiv.innerHTML = `
+                <div class="message-avatar">${avatarText}</div>
+                <div class="message-content-wrapper" style="width: 400px;">
+                    <div class="message-header">
+                        <span class="sender">${sender}</span>
+                        <span class="time">${getCurrentTime()}</span>
+                    </div>
+                    <div class="message-content">
+                        <div class="movie-player">
+                            <h4>电影分享</h4>
+                            <iframe src="${url}" width="400" height="400" allowfullscreen></iframe>
+                            <p><a href="${url}" target="_blank">在新窗口打开</a></p>
+                        </div>
+                    </div>
+                </div>
+            `;
+            messagesDiv.appendChild(messageDiv);
+            scrollToBottom();
+        }
+        
+        // 更新用户列表
+        function updateUsersList(users) {
+            const usersList = document.getElementById('users-list');
+            usersList.innerHTML = '';
+            
+            users.forEach(user => {
+                const userItem = document.createElement('div');
+                userItem.className = `user-item ${user === nickname ? 'current-user' : ''}`;
+                userItem.innerHTML = `
+                    <div class="user-avatar-small">${user[0]}</div>
+                    <span class="user-name">${user}</span>
+                    ${user === nickname ? '<span class="current-badge">(我)</span>' : ''}
+                `;
+                usersList.appendChild(userItem);
+            });
+            
+            // 更新在线用户数量
+            const userCountElement = document.querySelector('.users-sidebar h3');
+            userCountElement.textContent = `在线用户 (${users.length})`;
+        }
+        
+        // 滚动到底部
+        function scrollToBottom() {
+            const messagesDiv = document.getElementById('messages');
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+        
+        // 发送消息
+        function sendMessage() {
+            const input = document.getElementById('message-input');
+            const message = input.value.trim();
+            
+            if (message && socket) {
+                const timestamp = getCurrentTime();
+                
+                // 立即显示自己的消息
+                addMessage(nickname, message, timestamp, true);
+                
+                // 发送到服务器
+                socket.emit('send_message', {
+                    message: message,
+                    timestamp: timestamp
+                });
+                
+                // 清空输入框
+                input.value = '';
+            }
+        }
+        
+        // 退出聊天室
+        function exitChat() {
+            if (socket) {
+                socket.disconnect();
+            }
+            window.location.href = '/';
+        }
+        
+        // 初始化事件监听
+        function initEvents() {
+            // 发送按钮点击
+            document.getElementById('send-btn').addEventListener('click', sendMessage);
+            
+            // 输入框回车发送
+            document.getElementById('message-input').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    sendMessage();
+                }
+            });
+            
+            // 退出按钮
+            document.getElementById('exit-btn').addEventListener('click', exitChat);
+            document.getElementById('back-btn').addEventListener('click', exitChat);
+            
+            // Emoji 面板切换
+            const emojiBtn = document.getElementById('emoji-btn');
+            const emojiPanel = document.getElementById('emoji-panel');
+            
+            emojiBtn.addEventListener('click', () => {
+                emojiPanel.classList.toggle('show');
+                document.getElementById('info-panel').classList.remove('show');
+            });
+            
+            // Emoji 点击
+            document.querySelectorAll('.emoji-grid')[0].addEventListener('click', (e) => {
+                if (e.target.textContent.trim()) {
+                    const input = document.getElementById('message-input');
+                    input.value += e.target.textContent;
+                    input.focus();
+                }
+            });
+            
+            // 信息面板切换
+            const infoBtn = document.getElementById('info-btn');
+            const infoPanel = document.getElementById('info-panel');
+            
+            infoBtn.addEventListener('click', () => {
+                infoPanel.classList.toggle('show');
+                emojiPanel.classList.remove('show');
+            });
+            
+            // 点击外部关闭面板
+            document.addEventListener('click', (e) => {
+                if (!e.target.closest('.input-tools') && !e.target.closest('.emoji-panel') && !e.target.closest('.info-panel')) {
+                    emojiPanel.classList.remove('show');
+                    infoPanel.classList.remove('show');
+                }
+            });
+        }
+        
+        // 页面加载完成后初始化
+        window.addEventListener('load', () => {
+            initSocket();
+            initEvents();
+            
+            // 欢迎消息
+            addSystemMessage(`欢迎来到带Π智能聊天室，${nickname}！`);
+            addSystemMessage('您可以输入 @川小农 开始与AI助手对话，或输入 @电影 URL 分享电影。');
+        });
+        
+        // 页面关闭前断开连接
+        window.addEventListener('beforeunload', () => {
+            if (socket) {
+                socket.disconnect();
+            }
+        });
+    </script>
+</body>
+</html>
